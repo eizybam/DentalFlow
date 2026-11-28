@@ -1,0 +1,86 @@
+package mx.edu.utez.dentalflow.service;
+
+import mx.edu.utez.dentalflow.controller.Dtos.DentistDTO;
+import mx.edu.utez.dentalflow.exception.DuplicateResourceException;
+import mx.edu.utez.dentalflow.exception.InactiveResourceException;
+import mx.edu.utez.dentalflow.exception.ResourceNotFoundException;
+import mx.edu.utez.dentalflow.model.dentist.Dentist;
+import mx.edu.utez.dentalflow.model.user.User;
+import mx.edu.utez.dentalflow.repository.DentistRepository;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+
+@Service
+public class DentistService {
+    @Autowired
+    private DentistRepository dentistRepository;
+
+    @Autowired
+    private UserService userService;
+
+    public List<Dentist> getAll(){
+        return dentistRepository.findAll();
+    }
+
+    public List<Dentist> getActive(){
+        return dentistRepository.findByActiveTrue();
+    }
+
+    public Dentist findById(Integer id){
+        return dentistRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Dentist with ID " + id + " does not exist."));
+    }
+
+    public Dentist findActiveById(Integer id){
+        Dentist dentist = findById(id);
+        if (!dentist.isActive()) {
+            throw new InactiveResourceException("Dentist with ID " + id + " is not active and can not receive new appointments.");
+        }
+        return dentist;
+    }
+
+    @Transactional
+    public Dentist createDentist(DentistDTO dentistDTO){
+        User user = userService.findActiveById(dentistDTO.getUserId());
+        if (dentistRepository.existsByUserId(user.getId())) {
+            throw new DuplicateResourceException("User with ID " + user.getId() + " is already registered as a dentist.");
+        }
+        String licenseNumber = dentistDTO.getLicenseNumber().trim();
+        if (dentistRepository.existsByLicenseNumber(licenseNumber)) {
+            throw new DuplicateResourceException("A dentist with license number " + licenseNumber + " already exists.");
+        }
+
+        Dentist dentist = new Dentist();
+        dentist.setUser(user);
+        dentist.setSpecialty(dentistDTO.getSpecialty());
+        dentist.setLicenseNumber(licenseNumber);
+        dentist.setActive(dentistDTO.getActive() == null || dentistDTO.getActive());
+        return dentistRepository.save(dentist);
+    }
+
+    @Transactional
+    public Dentist updateDentist(Integer id, DentistDTO dentistDTO){
+        Dentist dentist = findById(id);
+        String licenseNumber = dentistDTO.getLicenseNumber().trim();
+        if (dentistRepository.existsByLicenseNumberAndIdNot(licenseNumber, id)) {
+            throw new DuplicateResourceException("A dentist with license number " + licenseNumber + " already exists.");
+        }
+
+        dentist.setSpecialty(dentistDTO.getSpecialty());
+        dentist.setLicenseNumber(licenseNumber);
+        if (dentistDTO.getActive() != null) {
+            dentist.setActive(dentistDTO.getActive());
+        }
+        return dentistRepository.save(dentist);
+    }
+
+    @Transactional
+    public Dentist changeStatus(Integer id, boolean active){
+        Dentist dentist = findById(id);
+        dentist.setActive(active);
+        return dentistRepository.save(dentist);
+    }
+}
