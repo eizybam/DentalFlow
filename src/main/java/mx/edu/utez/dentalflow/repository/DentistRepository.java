@@ -9,4 +9,10 @@ import java.util.List;
 @Repository
 public interface DentistRepository extends JpaRepository<Dentist, Integer> {
     List<Dentist> findByActiveTrue();
+
+    boolean existsByUserId(Integer userId);
+
+    boolean existsByLicenseNumber(String licenseNumber);
+
+    boolean existsByLicenseNumberAndIdNot(String licenseNumber, Integer id);
 }

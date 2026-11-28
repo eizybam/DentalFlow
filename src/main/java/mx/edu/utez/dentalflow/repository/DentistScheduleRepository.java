@@ -9,4 +9,6 @@ import java.util.List;
 @Repository
 public interface DentistScheduleRepository extends JpaRepository<DentistSchedule, Integer> {
     List<DentistSchedule> findByDentistId(Integer dentistId);
+
+    List<DentistSchedule> findByDentistIdOrderByWeekdayAscStartTimeAsc(Integer dentistId);
 }
