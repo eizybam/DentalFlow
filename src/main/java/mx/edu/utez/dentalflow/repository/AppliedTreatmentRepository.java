@@ -9,4 +9,6 @@ import java.util.List;
 @Repository
 public interface AppliedTreatmentRepository extends JpaRepository<AppliedTreatment, Long> {
     List<AppliedTreatment> findByAppointmentId(Long appointmentId);
+
+    List<AppliedTreatment> findByAppointmentPatientIdAndTreatmentId(Long patientId, Integer treatmentId);
 }
