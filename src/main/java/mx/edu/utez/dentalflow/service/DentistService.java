@@ -1,22 +1,31 @@
 package mx.edu.utez.dentalflow.service;
 
 import mx.edu.utez.dentalflow.controller.Dtos.DentistDTO;
+import mx.edu.utez.dentalflow.controller.Dtos.DentistScheduleDTO;
+import mx.edu.utez.dentalflow.exception.BadRequestException;
 import mx.edu.utez.dentalflow.exception.DuplicateResourceException;
 import mx.edu.utez.dentalflow.exception.InactiveResourceException;
 import mx.edu.utez.dentalflow.exception.ResourceNotFoundException;
 import mx.edu.utez.dentalflow.model.dentist.Dentist;
+import mx.edu.utez.dentalflow.model.dentistschedule.DentistSchedule;
 import mx.edu.utez.dentalflow.model.user.User;
 import mx.edu.utez.dentalflow.repository.DentistRepository;
+import mx.edu.utez.dentalflow.repository.DentistScheduleRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.util.List;
 
 @Service
 public class DentistService {
     @Autowired
     private DentistRepository dentistRepository;
+
+    @Autowired
+    private DentistScheduleRepository dentistScheduleRepository;
 
     @Autowired
     private UserService userService;
@@ -82,5 +91,64 @@ public class DentistService {
         Dentist dentist = findById(id);
         dentist.setActive(active);
         return dentistRepository.save(dentist);
+    }
+
+    public List<DentistSchedule> getSchedules(Integer dentistId){
+        findById(dentistId);
+        return dentistScheduleRepository.findByDentistIdOrderByWeekdayAscStartTimeAsc(dentistId);
+    }
+
+    @Transactional
+    public DentistSchedule addSchedule(Integer dentistId, DentistScheduleDTO scheduleDTO){
+        Dentist dentist = findById(dentistId);
+        if (!scheduleDTO.getStartTime().isBefore(scheduleDTO.getEndTime())) {
+            throw new BadRequestException("Start time must be before end time.");
+        }
+
+        boolean overlaps = dentistScheduleRepository.findByDentistIdOrderByWeekdayAscStartTimeAsc(dentistId)
+                .stream()
+                .filter(schedule -> schedule.getWeekday().equals(scheduleDTO.getWeekday()))
+                .anyMatch(schedule -> scheduleDTO.getStartTime().isBefore(schedule.getEndTime())
+                        && schedule.getStartTime().isBefore(scheduleDTO.getEndTime()));
+        if (overlaps) {
+            throw new BadRequestException("The schedule overlaps with another schedule of the same day.");
+        }
+
+        DentistSchedule schedule = new DentistSchedule();
+        schedule.setDentist(dentist);
+        schedule.setWeekday(scheduleDTO.getWeekday());
+        schedule.setStartTime(scheduleDTO.getStartTime());
+        schedule.setEndTime(scheduleDTO.getEndTime());
+        return dentistScheduleRepository.save(schedule);
+    }
+
+    @Transactional
+    public void removeSchedule(Integer dentistId, Integer scheduleId){
+        DentistSchedule schedule = dentistScheduleRepository.findById(scheduleId)
+                .orElseThrow(() -> new ResourceNotFoundException("Schedule with ID " + scheduleId + " does not exist."));
+        if (!schedule.getDentist().getId().equals(dentistId)) {
+            throw new ResourceNotFoundException("Schedule with ID " + scheduleId + " does not belong to dentist with ID " + dentistId + ".");
+        }
+        dentistScheduleRepository.delete(schedule);
+    }
+
+    /**
+     * If the dentist has no schedules registered, any time is accepted.
+     * Otherwise the range must fit inside one of the schedules of that weekday.
+     */
+    public boolean isWithinSchedule(Integer dentistId, LocalDateTime startsAt, LocalDateTime endsAt){
+        List<DentistSchedule> schedules = dentistScheduleRepository.findByDentistIdOrderByWeekdayAscStartTimeAsc(dentistId);
+        if (schedules.isEmpty()) {
+            return true;
+        }
+        if (!startsAt.toLocalDate().equals(endsAt.toLocalDate())) {
+            return false;
+        }
+        byte weekday = (byte) startsAt.getDayOfWeek().getValue();
+        LocalTime start = startsAt.toLocalTime();
+        LocalTime end = endsAt.toLocalTime();
+        return schedules.stream()
+                .filter(schedule -> schedule.getWeekday() == weekday)
+                .anyMatch(schedule -> !start.isBefore(schedule.getStartTime()) && !end.isAfter(schedule.getEndTime()));
     }
 }
