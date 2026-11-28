@@ -6,6 +6,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
+import java.util.Optional;
 
 @Repository
 public interface TreatmentPlanRepository extends JpaRepository<TreatmentPlan, Long> {
@@ -17,4 +18,6 @@ public interface TreatmentPlanRepository extends JpaRepository<TreatmentPlan, Lo
     List<TreatmentPlan> findByPatientIdAndTemplateId(Long patientId, Integer templateId);
 
     boolean existsByPatientIdAndToothIdAndStatus(Long patientId, Integer toothId, PlanStatus status);
+
+    Optional<TreatmentPlan> findFirstByPatientIdAndToothIdAndStatus(Long patientId, Integer toothId, PlanStatus status);
 }

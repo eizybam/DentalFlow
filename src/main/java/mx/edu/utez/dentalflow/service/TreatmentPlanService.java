@@ -1,8 +1,12 @@
 package mx.edu.utez.dentalflow.service;
 
+import mx.edu.utez.dentalflow.controller.Dtos.CancelPlanDTO;
 import mx.edu.utez.dentalflow.controller.Dtos.OpenPlanDTO;
+import mx.edu.utez.dentalflow.controller.Dtos.PlanProgressDTO;
 import mx.edu.utez.dentalflow.exception.InvalidStateException;
 import mx.edu.utez.dentalflow.exception.ResourceNotFoundException;
+import mx.edu.utez.dentalflow.model.appointment.Appointment;
+import mx.edu.utez.dentalflow.model.appointment.AppointmentStatus;
 import mx.edu.utez.dentalflow.model.incompatibilityrule.ItemType;
 import mx.edu.utez.dentalflow.model.patient.Patient;
 import mx.edu.utez.dentalflow.model.planstage.PlanStage;
@@ -12,6 +16,7 @@ import mx.edu.utez.dentalflow.model.templatestage.TemplateStage;
 import mx.edu.utez.dentalflow.model.tooth.Tooth;
 import mx.edu.utez.dentalflow.model.treatmentplan.PlanStatus;
 import mx.edu.utez.dentalflow.model.treatmentplan.TreatmentPlan;
+import mx.edu.utez.dentalflow.repository.AppointmentRepository;
 import mx.edu.utez.dentalflow.repository.PlanStageRepository;
 import mx.edu.utez.dentalflow.repository.TemplateStageRepository;
 import mx.edu.utez.dentalflow.repository.TreatmentPlanRepository;
@@ -32,6 +37,9 @@ public class TreatmentPlanService {
 
     @Autowired
     private TemplateStageRepository templateStageRepository;
+
+    @Autowired
+    private AppointmentRepository appointmentRepository;
 
     @Autowired
     private PlanTemplateService planTemplateService;
@@ -127,5 +135,61 @@ public class TreatmentPlanService {
             first = false;
         }
         return saved;
+    }
+
+    /**
+     * Cancels a plan in progress. Documented stages, notes and charges are kept;
+     * pending stages are cancelled and their scheduled appointments too.
+     */
+    @Transactional
+    public TreatmentPlan cancelPlan(Long id, CancelPlanDTO cancelDTO){
+        TreatmentPlan plan = findById(id);
+        if (plan.getStatus() != PlanStatus.IN_PROGRESS) {
+            throw new InvalidStateException("Treatment plan with ID " + id + " can not be cancelled because its status is " + plan.getStatus() + ".");
+        }
+        if (appointmentRepository.existsByPlanStagePlanIdAndStatus(id, AppointmentStatus.IN_CARE)) {
+            throw new InvalidStateException("Treatment plan with ID " + id + " has an appointment in care, finish it before cancelling the plan.");
+        }
+
+        List<PlanStage> stages = planStageRepository.findByPlanIdOrderByStageOrder(id);
+        for (PlanStage stage : stages) {
+            if (stage.getStatus() == StageStatus.PENDING || stage.getStatus() == StageStatus.CURRENT) {
+                stage.setStatus(StageStatus.CANCELLED);
+            }
+        }
+        planStageRepository.saveAll(stages);
+
+        List<Appointment> scheduled = appointmentRepository.findByPlanStagePlanIdAndStatus(id, AppointmentStatus.SCHEDULED);
+        scheduled.forEach(appointment -> appointment.setStatus(AppointmentStatus.CANCELLED));
+        appointmentRepository.saveAll(scheduled);
+
+        plan.setStatus(PlanStatus.CANCELLED);
+        plan.setCancelledAt(LocalDateTime.now());
+        plan.setCancelReason(cancelDTO == null ? null : cancelDTO.getReason());
+        return treatmentPlanRepository.save(plan);
+    }
+
+    public PlanProgressDTO getProgress(Long planId){
+        TreatmentPlan plan = findById(planId);
+        List<PlanStage> stages = planStageRepository.findByPlanIdOrderByStageOrder(planId);
+        PlanStage current = stages.stream()
+                .filter(stage -> stage.getStatus() == StageStatus.CURRENT)
+                .findFirst()
+                .orElse(null);
+        long documented = stages.stream()
+                .filter(stage -> stage.getStatus() == StageStatus.DOCUMENTED)
+                .count();
+        return new PlanProgressDTO(plan, current, stages.size(), documented, stages);
+    }
+
+    /**
+     * Plan in progress of one tooth of the patient: which stage goes now and which are missing.
+     */
+    public PlanProgressDTO getCurrentPlanByTooth(Long patientId, Integer toothId){
+        patientService.findById(patientId);
+        Tooth tooth = toothService.findById(toothId);
+        TreatmentPlan plan = treatmentPlanRepository.findFirstByPatientIdAndToothIdAndStatus(patientId, toothId, PlanStatus.IN_PROGRESS)
+                .orElseThrow(() -> new ResourceNotFoundException("Tooth " + tooth.getFdiNumber() + " of patient with ID " + patientId + " has no plan in progress."));
+        return getProgress(plan.getId());
     }
 }
