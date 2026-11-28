@@ -10,4 +10,6 @@ import java.util.List;
 public interface TreatmentPlanRepository extends JpaRepository<TreatmentPlan, Long> {
     List<TreatmentPlan> findByPatientId(Long patientId);
     List<TreatmentPlan> findByPatientIdAndToothId(Long patientId, Integer toothId);
+
+    boolean existsByTemplateId(Integer templateId);
 }
