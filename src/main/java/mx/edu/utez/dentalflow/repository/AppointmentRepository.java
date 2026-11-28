@@ -21,4 +21,11 @@ public interface AppointmentRepository extends JpaRepository<Appointment, Long> 
 
     List<Appointment> findByDentistIdAndStatusInAndStartsAtLessThanAndEndsAtGreaterThan(
             Integer dentistId, List<AppointmentStatus> statuses, LocalDateTime endsAt, LocalDateTime startsAt);
+
+    List<Appointment> findByStartsAtGreaterThanEqualAndStartsAtLessThanOrderByStartsAt(LocalDateTime from, LocalDateTime to);
+
+    List<Appointment> findByDentistIdAndStartsAtGreaterThanEqualAndStartsAtLessThanOrderByStartsAt(
+            Integer dentistId, LocalDateTime from, LocalDateTime to);
+
+    List<Appointment> findByPatientIdAndStatusInOrderByStartsAt(Long patientId, List<AppointmentStatus> statuses);
 }

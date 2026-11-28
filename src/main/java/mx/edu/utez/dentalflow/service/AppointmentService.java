@@ -1,6 +1,7 @@
 package mx.edu.utez.dentalflow.service;
 
 import mx.edu.utez.dentalflow.controller.Dtos.AppointmentDTO;
+import mx.edu.utez.dentalflow.controller.Dtos.RescheduleDTO;
 import mx.edu.utez.dentalflow.exception.BadRequestException;
 import mx.edu.utez.dentalflow.exception.InvalidStateException;
 import mx.edu.utez.dentalflow.exception.ResourceNotFoundException;
@@ -19,6 +20,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Duration;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -36,6 +39,13 @@ public class AppointmentService {
     private static final List<AppointmentStatus> OPEN_STATUSES = List.of(
             AppointmentStatus.SCHEDULED,
             AppointmentStatus.IN_CARE
+    );
+
+    // Statuses shown as pending for a patient.
+    private static final List<AppointmentStatus> PENDING_STATUSES = List.of(
+            AppointmentStatus.SCHEDULED,
+            AppointmentStatus.IN_CARE,
+            AppointmentStatus.PENDING_PAYMENT
     );
 
     @Autowired
@@ -105,6 +115,74 @@ public class AppointmentService {
         appointment.setEndsAt(endsAt);
         appointment.setStatus(AppointmentStatus.SCHEDULED);
         return appointmentRepository.save(appointment);
+    }
+
+    @Transactional
+    public Appointment reschedule(Long id, RescheduleDTO rescheduleDTO){
+        Appointment appointment = findById(id);
+        requireStatus(appointment, AppointmentStatus.SCHEDULED, "rescheduled");
+        dentistService.findActiveById(appointment.getDentist().getId());
+
+        long minutes = Duration.between(appointment.getStartsAt(), appointment.getEndsAt()).toMinutes();
+        LocalDateTime startsAt = rescheduleDTO.getStartsAt();
+        LocalDateTime endsAt = startsAt.plusMinutes(minutes);
+        validateTimeRange(appointment.getDentist().getId(), startsAt, endsAt, appointment.getId());
+
+        appointment.setStartsAt(startsAt);
+        appointment.setEndsAt(endsAt);
+        return appointmentRepository.save(appointment);
+    }
+
+    @Transactional
+    public Appointment startCare(Long id){
+        Appointment appointment = findById(id);
+        requireStatus(appointment, AppointmentStatus.SCHEDULED, "started");
+        appointment.setStatus(AppointmentStatus.IN_CARE);
+        return appointmentRepository.save(appointment);
+    }
+
+    @Transactional
+    public Appointment cancel(Long id){
+        Appointment appointment = findById(id);
+        requireStatus(appointment, AppointmentStatus.SCHEDULED, "cancelled");
+        appointment.setStatus(AppointmentStatus.CANCELLED);
+        return appointmentRepository.save(appointment);
+    }
+
+    @Transactional
+    public Appointment markNoShow(Long id){
+        Appointment appointment = findById(id);
+        requireStatus(appointment, AppointmentStatus.SCHEDULED, "marked as no show");
+        appointment.setStatus(AppointmentStatus.NO_SHOW);
+        return appointmentRepository.save(appointment);
+    }
+
+    /**
+     * Agenda of one day ordered by hour. If dentistId is null the agenda of all dentists is returned.
+     */
+    public List<Appointment> getDayAgenda(LocalDate date, Integer dentistId){
+        LocalDateTime from = date.atStartOfDay();
+        LocalDateTime to = date.plusDays(1).atStartOfDay();
+        if (dentistId == null) {
+            return appointmentRepository.findByStartsAtGreaterThanEqualAndStartsAtLessThanOrderByStartsAt(from, to);
+        }
+        dentistService.findById(dentistId);
+        return appointmentRepository.findByDentistIdAndStartsAtGreaterThanEqualAndStartsAtLessThanOrderByStartsAt(dentistId, from, to);
+    }
+
+    /**
+     * What is still pending for the patient: appointments not attended yet and the ones waiting for payment.
+     */
+    public List<Appointment> getPendingByPatient(Long patientId){
+        patientService.findById(patientId);
+        return appointmentRepository.findByPatientIdAndStatusInOrderByStartsAt(patientId, PENDING_STATUSES);
+    }
+
+    private void requireStatus(Appointment appointment, AppointmentStatus expected, String action){
+        if (appointment.getStatus() != expected) {
+            throw new InvalidStateException("Appointment with ID " + appointment.getId() + " can not be " + action
+                    + " because its status is " + appointment.getStatus() + ".");
+        }
     }
 
     private PlanStage validateStage(Long stageId, Patient patient){
