@@ -12,4 +12,6 @@ public interface TreatmentPlanRepository extends JpaRepository<TreatmentPlan, Lo
     List<TreatmentPlan> findByPatientIdAndToothId(Long patientId, Integer toothId);
 
     boolean existsByTemplateId(Integer templateId);
+
+    List<TreatmentPlan> findByPatientIdAndTemplateId(Long patientId, Integer templateId);
 }
